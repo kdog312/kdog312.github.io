@@ -66,6 +66,25 @@ button,select,input{font:inherit;color:inherit}
 
 <main class="wrap">
 <style>
+#felt{margin-top:1rem}
+#felt .row{margin-top:0}
+#felt .btn{flex:1 1 8.5rem}
+.btn[aria-pressed=true]{border-color:var(--lantern);box-shadow:inset 0 0 0 1px var(--lantern);color:var(--lantern);font-weight:700}
+#felt .said{display:flex;align-items:flex-start;justify-content:space-between;gap:.6rem}
+#feltUndo{flex:none;margin-top:.45rem}
+</style>
+<section id="felt" aria-label="Report what is falling at your spot" hidden>
+  <div class="row">
+    <button class="btn" id="wetBtn" type="button" aria-pressed="false">Raining on me</button>
+    <button class="btn" id="dryBtn" type="button" aria-pressed="false">Dry here</button>
+  </div>
+  <div class="said">
+    <p class="note" id="feltMsg" role="status"></p>
+    <button class="small" id="feltUndo" type="button" hidden>Undo</button>
+  </div>
+</section>
+
+<style>
 section{margin-top:1.7rem}
 main h2{font-size:1.08rem;font-weight:700;color:var(--lantern);margin-bottom:.5rem}
 #why{margin-top:1.1rem}
@@ -222,6 +241,8 @@ textarea{display:block;width:100%;min-height:6rem;margin-top:.6rem;padding:.6rem
     <li>Hit-or-miss showers and Mostly clear: nothing is lined up on you, but rain passes close enough to fill 20% (hit-or-miss) or 5% (mostly clear) of the circle at some point.</li>
     <li>You're clear: under 5% at every step, as far ahead as radar can see. The firm claim is the next hour.</li>
     <li>Fish through it: radar shows only rain lighter than your level.</li>
+    <li>Rain passing close: on a dry call, the page also checks how near rain at your leave-for level comes if it keeps its current track, looking two hours ahead. If the closest pass is within 20 miles it says so: how far, on which side, about when, and how small a turn would put it over you. Past the 90 minutes radar can time, rain sitting on the path itself is reported as "lined up to reach you". Rain that has just left your spot is not counted.</li>
+    <li>Hard to call: either radar cannot track the rain over you, or you tapped "Raining on me" while radar shows nothing over your spot. The page cannot time rain it cannot see, so it says that instead of calling you clear. It returns to the radar call when you tap "Dry here", or half an hour after your last report.</li>
     <li>Radar bands used here: sprinkles 15 to 19 dBZ, light rain 20 to 29, moderate 30 to 39, heavy 40 to 49, storm core 50 and up.</li>
   </ul>
   <h3>How it has tested</h3>
@@ -230,6 +251,7 @@ textarea{display:block;width:100%;min-height:6rem;margin-top:.6rem;padding:.6rem
     <li>"You're clear" was called 19 times, and the next hour was dry all 19 times. Past an hour it is weaker: with nothing on the path 61 to 90 minutes out, light rain still showed up 12% of the time. "Pack up" was called twice and it rained the whole hour both times.</li>
     <li>"Wait it out" was called 12 times. The rain eased within 10 minutes of the predicted time in all 10 cases that could be timed.</li>
     <li>Rain that was predicted to arrive did arrive in all 21 cases, within 10 minutes of the predicted time in 13 of them. The misses ran from 20 minutes earlier than predicted to 45 minutes later, so treat arrival times as rough.</li>
+    <li>The "rain passing close" line was tested on the same two events, with the December night run on to 8 AM. Rain passing at a distance was flagged on 34 dry calls that could be checked, and light rain reached the spot by half an hour after the closest pass in none of them. Rain lined up on the path more than 90 minutes out was flagged on 6, and reached the spot after 1. All but one of those 40 calls come from that single night, so this is a thin test.</li>
     <li>These numbers are for the "light rain or more" setting. The "any sprinkles" setting tested worse, and the other inputs (forecast model, NWS) were not part of this test.</li>
   </ul>
   <h3>How it learns</h3>
@@ -237,7 +259,9 @@ textarea{display:block;width:100%;min-height:6rem;margin-top:.6rem;padding:.6rem
     <li>Every call is logged on this phone with the time it was made. Once the hour or so it covered has passed, the page looks up what radar then showed over the spot and marks the call right or wrong. If the page was closed in the meantime, it pulls the missing radar frames from the archive the next time it opens.</li>
     <li>Separately, every 10 minutes it logs how full the sampled circle was for 15 to 90 minutes ahead, then checks whether it rained at each of those times. That builds the odds table: how often a given look on radar turned into rain at this spot.</li>
     <li>Three things change as the record grows. The odds it quotes come from the table. Predicted times shift by the typical miss, in 5-minute steps and by 15 minutes at most, once 6 timed calls are scored here. And two brakes can engage: "You're clear" drops to "Mostly clear" if clear-looking radar turns wet more than 6% of the time, and confidence drops if solid-looking rain verifies less than 70% of the time or a kind of call has been right less than half the time.</li>
-    <li>It learns from radar, so it inherits radar's blind spots: rain that evaporates before reaching the ground counts as rain, and drizzle under the beam counts as dry.</li>
+    <li>Dry calls that carried a "rain passing close" line get one more check: did rain reach the spot by half an hour after the closest pass? The line quotes that count.</li>
+    <li>Your reports outrank radar. "Raining on me" and "Dry here" mark what was really falling at the spot for the 10 minutes after the tap, and every call that covers those minutes is scored against your report. "Raining on me" counts as rain at the level you set as worth leaving for; "Dry here" counts as dry at every level. The page also keeps count of how often radar and your reports agree.</li>
+    <li>Without reports it learns from radar alone and inherits radar's blind spots: rain that evaporates before reaching the ground counts as rain, and drizzle under the beam counts as dry.</li>
   </ul>
   <h3>What it cannot do</h3>
   <ul>
@@ -530,6 +554,42 @@ RW.coverage = function (idx, size, sx, sy, rPx, minIdx) {
   }
   return n ? s / n : 0;
 };
+/* Closest pass of solid rain on the straight-line projection. For each step ahead, take the point on the newest frame
+   that will be over the spot at that time and measure how far the nearest solid rain is from it. Rain that has already
+   gone by (it sits downstream of the spot) is left out. Returns the closest pass, or null if nothing comes within maxPx. */
+RW.nearMiss = function (idx, size, sx, sy, motion, ageMin, horizonMin, stepMin, minIdx, embedIdx, maxPx) {
+  if (!motion || !motion.ok || motion.weak || motion.stationary) return null;
+  var vx = motion.vx, vy = motion.vy, spd = Math.sqrt(vx * vx + vy * vy), best = null;
+  if (!(spd > 0.08)) return null;
+  for (var L = 0; L <= horizonMin; L += stepMin) {
+    var tau = L + Math.max(0, ageMin), x = sx - vx * tau, y = sy - vy * tau;
+    if (x < 6 || y < 6 || x > size - 7 || y > size - 7) break;
+    var r = RW.nearest(idx, size, x, y, minIdx, maxPx, embedIdx);
+    if (!r) continue;
+    /* Skip rain whose closest pass is already behind it: by the time in question it will have travelled spd * L
+       from where the sample point's own air is, so anything further downstream than that has gone by. */
+    var th = r.bearing * Math.PI / 180, along = (Math.sin(th) * vx - Math.cos(th) * vy) * r.px / spd;
+    if (along > spd * L + 2) continue;
+    var rad = RW.sampleRadius(tau, spd * tau);
+    if (!best || r.px < best.px) best = { px: r.px, lead: L, bearing: r.bearing, travelPx: spd * tau, inCircle: r.px <= rad, onPath: r.px <= 0.5 * rad };
+  }
+  return best;
+};
+/* The same thing in the form decide() takes: rain at the leave-for level, within about 20 miles, looking two hours ahead.
+   Skipped when rain already covers part of the path, because the call will not be a dry one then.
+   prevIdx (optional) is a frame from about 20 minutes earlier. It is used for one thing: rain that is beside the spot
+   now but was at least 3 miles nearer back then is the rain that just left, not a pass worth a line. */
+RW.nearFor = function (idx, size, sx, sy, kmPerPx, motion, ageMin, nc, tolCat, prevIdx) {
+  for (var i = 0; i < nc.length; i++) if (!nc[i].out && nc[i].ge[tolCat - 1] >= 0.2) return null;
+  var minIdx = RW.CAT_IDX[tolCat], emb = tolCat === 1 ? 95 : 105, maxPx = Math.ceil(32.5 / kmPerPx);
+  var r = RW.nearMiss(idx, size, sx, sy, motion, ageMin, 120, 5, minIdx, emb, maxPx);
+  if (!r) return null;
+  if (prevIdx && r.lead <= 15) {
+    var q = RW.nearMiss(prevIdx, size, sx, sy, motion, ageMin, 15, 5, minIdx, emb, maxPx);      /* the same look, as it stood 20 minutes ago */
+    if (q && (r.px - q.px) * kmPerPx >= 5) return null;
+  }
+  return { km: r.px * kmPerPx, lead: r.lead, bearing: r.bearing, travelKm: r.travelPx * kmPerPx, inCircle: r.inCircle, onPath: r.onPath };
+};
 
 /* ---------- series analysis ---------- */
 /* Share of the sampled circle at or above a band, turned into a state per 5-minute step:
@@ -599,7 +659,8 @@ RW.parseCoords = function (str) {
 
 /* ---------- learning: keep score of past calls and feed the score back ----------
    Everything here is plain data in, plain data out. The page stores one of these states per spot on the device.
-   Truth is always later radar over the spot (at least half of a small circle at or above the band), not a rain gauge. */
+   Truth is later radar over the spot (at least half of a small circle at or above the band), not a rain gauge,
+   except where the person at the spot reported what was falling: a report outranks radar (see RW.learnFelt). */
 RW.LEADS = [15, 30, 45, 60, 75, 90];
 /* Starting point: the builder's replay test (two rain events over one spot, December 2026; test/priors.js).
    PRIOR_CAL[band][lead bucket][bin] = [forecasts, of which it then rained at that band].
@@ -614,6 +675,11 @@ var PRIOR_CAL = [
 RW.PRIOR_ERR = { end: [5, 10, 10, 5, 5, -5, 0, -5, 0, 0], arr: [20, 20, 10, 15, 15, 15, 10, 5, 0, -45, -35, -15, -10, -5, -10, -5, -5, -5, 0, 0, 0] };
 /* [calls, held up] in that test. For hitmiss and mostly the second number is "rain did show up within the hour". */
 RW.PRIOR_REC = { clear: [19, 19], pack: [2, 2], wait: [10, 10], arrive: [21, 13], hitmiss: [17, 14], mostly: [14, 7] };
+/* near = dry calls that carried a "rain passing close" line, and how many of them had rain reach the spot by half an
+   hour after the closest pass; lined = the same for rain sitting on the path itself more than 90 minutes out.
+   One pair per leave-for level [sprinkles, light, moderate], from test/verdicts.js with TOL set, on stamps A and B+C
+   (the same two events, with the December night run on to 8 AM). */
+RW.PRIOR_NEAR = { near: [[17, 2], [34, 0], [12, 0]], lined: [[4, 4], [6, 1], [2, 2]] };
 RW.GROUP = { clear: 'clear', through: 'clear', mostly: 'mostly', hitmiss: 'hitmiss', wait: 'wait', onoff: 'wait', pack: 'pack', packbreak: 'pack', shower: 'arrive', onway: 'arrive', tostay: 'arrive' };
 RW.pBin = function (p) { return p < 0.05 ? 0 : p < 0.2 ? 1 : p < 0.5 ? 2 : p < 0.8 ? 3 : 4; };
 RW.leadBucket = function (lead) { return lead <= 30 ? 0 : lead <= 60 ? 1 : 2; };
@@ -625,7 +691,7 @@ RW.priorCell = function (b, k, i) {
 RW.learnNew = function (now) {
   var cal = [], b, k, i;
   for (b = 0; b < 3; b++) { cal.push([]); for (k = 0; k < 3; k++) { cal[b].push([]); for (i = 0; i < 5; i++) cal[b][k].push([0, 0]); } }
-  return { v: 1, since: now, truth: {}, miss: {}, fc: [], calls: [], cal: cal, rec: {}, errs: { end: [], arr: [] }, hist: [], lastFc: 0, lastCall: 0, lastKind: '', steps: 0 };
+  return { v: 1, since: now, truth: {}, miss: {}, fc: [], calls: [], cal: cal, rec: {}, errs: { end: [], arr: [] }, hist: [], lastFc: 0, lastCall: 0, lastKind: '', steps: 0, felt: [], feltN: [0, 0, 0, 0] };
 };
 RW.learnValid = function (L) {
   return !!(L && L.v === 1 && L.truth && L.cal && L.cal.length === 3 && L.cal[0].length === 3 && L.cal[0][0].length === 5 && L.fc && L.calls && L.errs && L.errs.end && L.errs.arr && L.rec && L.hist);
@@ -646,24 +712,59 @@ RW.learnCall = function (L, now, d, set) {
   if (!d || !RW.GROUP[d.kind]) return false;
   if (d.kind === L.lastKind && now - L.lastCall < 15 * 60000) return false;
   var pr = d.pred || {};
-  L.calls.push({ t: now, k: d.kind, b: (RW.TOL[set.tol] || 2) - 1, w: set.waitMax || 30, s: pr.start == null ? null : pr.start, e: pr.end == null ? null : pr.end, x: d.title });
+  var call = { t: now, k: d.kind, b: (RW.TOL[set.tol] || 2) - 1, w: set.waitMax || 30, s: pr.start == null ? null : pr.start, e: pr.end == null ? null : pr.end, x: d.title };
+  if (d.near) { call.n = d.near.lead; if (d.near.lined) call.q = 1; }   /* the call said rain would pass close (q: lined up on the path), nearest at n minutes */
+  L.calls.push(call);
   L.lastKind = d.kind; L.lastCall = now;
   if (L.calls.length > 120) L.calls.shift();
   return true;
+};
+/* ---------- what the person at the spot reports ----------
+   A tap on "Raining on me" or "Dry here" is kept as { t: time, w: 1 raining / 0 dry, b: band, c: 1 once compared with radar }.
+   "Raining" speaks for the band the person set as worth leaving for and every lighter one; "dry" speaks for all bands.
+   When calls are scored, a tap stands in for radar in the 5-minute slot it falls in and in the next one. */
+RW.feltSlot = function (t) { return Math.round((t + RW.FRAME_LAG_MIN * 60000) / 300000); };
+RW.learnFelt = function (L, now, wet, band) {
+  if (!L.felt) L.felt = [];
+  if (!L.feltN) L.feltN = [0, 0, 0, 0];
+  var last = L.felt[L.felt.length - 1], tap = { t: now, w: wet ? 1 : 0, b: band, c: 0 };
+  if (last && !last.c && RW.feltSlot(last.t) === RW.feltSlot(now)) L.felt[L.felt.length - 1] = tap;   /* a second tap in the same slot replaces the first */
+  else L.felt.push(tap);
+  if (L.felt.length > 200) L.felt.shift();
+  return tap;
+};
+/* take back the newest tap (only before it has been used) */
+RW.learnUnfelt = function (L, t) {
+  var a = L.felt || [], last = a[a.length - 1];
+  if (!last || last.t !== t || last.c) return false;
+  a.pop(); return true;
 };
 /* Score whatever has come due. Returns the frame labels still needed from the radar archive. */
 RW.learnScore = function (L, now, lagMin) {
   var lag = lagMin * 60000, need = {}, newest = Math.floor((now - 4 * 60000) / 300000);
   function gone(ti) { return (L.miss[ti] || 0) >= 3; }
   function idxAt(t) { return Math.round((t + lag) / 300000); }
+  /* reports from the spot, by slot: each covers its own slot and the next one; a later report overrides an earlier one */
+  var felt = L.felt || (L.felt = []), fm = {};
+  if (!L.feltN) L.feltN = [0, 0, 0, 0];
+  felt.forEach(function (f) { var s = idxAt(f.t); fm[s] = f; fm[s + 1] = f; });
+  /* 1 = wet, 0 = dry, null = not known yet, for band b in slot ti. A report outranks radar for the bands it speaks for. */
+  function wetAt(ti, b) {
+    var f = fm[ti], tr = L.truth[ti];
+    if (f) { if (!f.w) return 0; if (b <= f.b) return 1; }
+    return tr ? (tr[b] >= 50 ? 1 : 0) : null;
+  }
   /* step forecasts feed the odds table */
   L.fc = L.fc.filter(function (f) {
     var open = false;
     for (var j = 0; j < RW.LEADS.length; j++) {
       if (f.d & (1 << j)) continue;
-      var ti = f.l + RW.LEADS[j] / 5, tr = L.truth[ti];
-      if (!tr) { if (gone(ti)) { f.d |= 1 << j; continue; } if (ti <= newest) need[ti] = 1; open = true; continue; }
-      for (var b = 0; b < 3; b++) { var p = f.p[b][j]; if (p < 0) continue; var cell = L.cal[b][RW.leadBucket(RW.LEADS[j])][RW.pBin(p / 100)]; cell[0]++; if (tr[b] >= 50) cell[1]++; }
+      var ti = f.l + RW.LEADS[j] / 5;
+      if (!L.truth[ti]) {
+        if (!gone(ti)) { if (ti <= newest) need[ti] = 1; open = true; continue; }
+        if (!fm[ti]) { f.d |= 1 << j; continue; }                  /* no radar frame to be had and no report: skip the step */
+      }
+      for (var b = 0; b < 3; b++) { var p = f.p[b][j]; if (p < 0) continue; var w = wetAt(ti, b); if (w == null) continue; var cell = L.cal[b][RW.leadBucket(RW.LEADS[j])][RW.pBin(p / 100)]; cell[0]++; if (w) cell[1]++; }
       f.d |= 1 << j; L.steps++;
     }
     return open && now - f.l * 300000 < 3 * 86400000;
@@ -673,17 +774,22 @@ RW.learnScore = function (L, now, lagMin) {
   L.calls.forEach(function (c) {
     var grp = RW.GROUP[c.k];
     var K = grp === 'arrive' ? Math.min(27, Math.ceil(((c.s || 0) + 45) / 5)) : grp === 'wait' || grp === 'pack' ? 18 : 12;
-    if (now < c.t + K * 300000 + lag + 4 * 60000) { keep.push(c); return; }           /* its window is not over yet */
+    /* A dry call that carried a "passing close" line gets a second check, to half an hour past the closest pass.
+       When that runs longer than the call's own window, the call is scored first and kept (c.z = 1) for the longer check. */
+    var Kn = c.n != null ? Math.min(27, Math.ceil((c.n + 30) / 5)) : 0, span = c.z ? Kn : K;
+    if (now < c.t + span * 300000 + lag + 4 * 60000) { keep.push(c); return; }        /* its window is not over yet */
     var seq = [], missing = 0, fetchable = 0, k;
-    for (k = 1; k <= K; k++) {
-      var ti = idxAt(c.t + k * 300000), tr = L.truth[ti];
-      if (!tr) { missing++; if (!gone(ti)) { need[ti] = 1; fetchable++; } seq.push(seq.length ? seq[seq.length - 1] : false); }
-      else seq.push(tr[c.b] >= 50);
+    for (k = 1; k <= span; k++) {
+      var ti = idxAt(c.t + k * 300000), w = wetAt(ti, c.b);
+      if (w == null) { missing++; if (!gone(ti)) { need[ti] = 1; fetchable++; } seq.push(seq.length ? seq[seq.length - 1] : false); }
+      else seq.push(!!w);
     }
     if (fetchable) { if (now - c.t < 3 * 86400000) keep.push(c); return; }             /* wait for the archive, up to three days */
-    if (missing / K > 0.2) return;                                                     /* too many holes: drop unscored */
+    if (missing / span > 0.2) return;                                                  /* too many holes: drop unscored */
     function firstWet(n) { for (var q = 0; q < Math.min(n, seq.length); q++) if (seq[q]) return (q + 1) * 5; return null; }
     function firstEnd() { for (var q = 0; q + 1 < seq.length; q++) if (!seq[q] && !seq[q + 1]) return (q + 1) * 5; return null; }
+    function nearScore() { var key = c.q ? 'lined' : 'near', nr = L.rec[key] = L.rec[key] || [0, 0]; nr[0]++; if (firstWet(Kn) != null) nr[1]++; }
+    if (c.z) { nearScore(); return; }
     var rec = L.rec[grp] = L.rec[grp] || [0, 0], res = '', err = null, fw = firstWet(12), wet12 = seq.slice(0, 12).filter(Boolean).length;
     rec[0]++;
     if (grp === 'clear') { if (fw == null) { rec[1]++; res = 'stayed dry for the hour'; } else res = 'rain showed up ' + fw + ' min later'; }
@@ -704,11 +810,23 @@ RW.learnScore = function (L, now, lagMin) {
       else { err = c.s - fa; if (Math.abs(err) <= 10) rec[1]++; res = err === 0 ? 'rain arrived right on time' : 'rain arrived ' + Math.abs(err) + ' min ' + (err > 0 ? 'sooner' : 'later') + ' than called'; L.errs.arr.push(err); }
     }
     L.hist.push({ t: c.t, x: c.x, r: res });
+    if (Kn > K) { c.z = 1; keep.push(c); }                                             /* the longer check comes due later */
+    else if (Kn) nearScore();
   });
   L.calls = keep;
   while (L.errs.end.length > 40) L.errs.end.shift();
   while (L.errs.arr.length > 40) L.errs.arr.shift();
   while (L.hist.length > 24) L.hist.shift();
+  /* compare each report with what radar showed at that moment (any echo over the spot counts as radar rain).
+     feltN = [both wet, both dry, radar wet but reported dry, reported rain but radar dry] */
+  felt.forEach(function (f) {
+    if (f.c) return;
+    var s = idxAt(f.t), tr = L.truth[s];
+    if (!tr) { if (gone(s)) f.c = 1; else if (s <= newest) need[s] = 1; return; }
+    var rw = tr[0] >= 50 ? 1 : 0;
+    L.feltN[f.w ? (rw ? 0 : 3) : (rw ? 2 : 1)]++; f.c = 1; f.r = rw;
+  });
+  L.felt = felt.filter(function (f) { return now - f.t < 3 * 86400000; });
   /* forget radar samples older than three days */
   var cut = Math.floor((now - 3 * 86400000) / 300000);
   Object.keys(L.truth).forEach(function (k2) { if (+k2 < cut) delete L.truth[k2]; });
@@ -732,8 +850,9 @@ RW.learnBias = function (L, which) {
   var corr = med * tot / (tot + 8);
   return Math.max(-15, Math.min(15, Math.round(corr / 5) * 5));
 };
-RW.learnRecord = function (L, grp) {
-  var own = (L && L.rec[grp]) || [0, 0], pri = RW.PRIOR_REC[grp] || [0, 0];
+/* band (0-2) picks the starting count for the two passing-close groups; the spot's own count is not split by level */
+RW.learnRecord = function (L, grp, band) {
+  var own = (L && L.rec[grp]) || [0, 0], pri = RW.PRIOR_NEAR[grp] ? RW.PRIOR_NEAR[grp][band == null ? 1 : band] : RW.PRIOR_REC[grp] || [0, 0];
   return { group: grp, n: own[0], ok: own[1], pn: pri[0], pok: pri[1] };
 };
 /* Two brakes, read from the starting table plus this spot's own record:
@@ -755,8 +874,10 @@ RW.classifyAlert = function (a) {
 };
 RW.TOL = { sprinkles: 1, light: 2, moderate: 3 };
 
-/* input: { now, tz, settings:{tol, waitMax, stayH}, radar, model, nws, alerts }
-   radar : { nc:[...5-minute steps], motion, ageMin, storm:{km,bearing}|null, heavy:{km,bearing}|null, cover (0-1 within 25 mi), pass:{median} }
+/* input: { now, tz, settings:{tol, waitMax, stayH}, radar, model, nws, alerts, learn, felt }
+   radar : { nc:[...5-minute steps], motion, ageMin, storm:{km,bearing}|null, heavy:{km,bearing}|null, cover (0-1 within 25 mi), pass:{median},
+             near:{km, lead, bearing, travelKm, inCircle, onPath}|null = closest pass of solid rain on the projected track (RW.nearFor) }
+   felt  : { wet: true|false, t: ms } = the newest report from the person at the spot, if it is under half an hour old
    model : { steps:[{t (block end, ms), inches, code}] }   15-minute blocks
    nws   : { hours:[{start, pop, short, thunder}] }
    alerts: [{event, severity, headline, ends}] */
@@ -847,6 +968,7 @@ RW.decide = function (inp) {
       set3('clear', "You're clear", 'No rain worth leaving for in the forecast model for the next ' + RW.fmtDur(stayMin) + '.');
     }
     forecastReasons();
+    if (inp.felt && inp.felt.wet) out.cautions.push('You reported rain at ' + RW.fmtTime(inp.felt.t, tz) + '. Without radar this page cannot time it.');
     out.kind = 'forecast';
     return out;
   }
@@ -869,7 +991,7 @@ RW.decide = function (inp) {
   function maxP(from, to) { var m = 0, at = from; nc.forEach(function (s) { if (!s.out && s.lead >= from && s.lead <= to) { var p = s.ge[tolCat - 1]; if (p > m) { m = p; at = s.lead; } } }); return { p: m, lead: at }; }
   function odds(p, lead) { var c = RW.learnChance(Lr, band, lead + (rad.ageMin || 0), p); return c >= 0.6 ? 'about 2 in 3' : c >= 0.45 ? 'about even' : 'about 1 in ' + Math.max(2, Math.min(20, Math.round(1 / Math.max(c, 0.05)))); }
   function passNote() { if (rad.pass && rad.pass.typical) out.reasons.push('Showers in this batch take roughly ' + Math.max(5, Math.round(rad.pass.typical / 5) * 5) + ' min to cross a point.'); }
-  var heavySoon = null;
+  var heavySoon = null, subNow = false;
   for (var i = 0; i < nc.length && nc[i].lead <= 30; i++) if (!nc[i].out && nc[i].ge[3] >= 0.4) { heavySoon = nc[i].lead; break; }
   var all = maxP(0, sp.horizon);
   out.parts.maxP = all.p;
@@ -934,6 +1056,7 @@ RW.decide = function (inp) {
       var u = sub[0], peak = 0;
       nc.forEach(function (s) { if (!s.out) peak = Math.max(peak, s.chance); });
       var subName = RW.CATS[Math.max(1, Math.min(peak, tolCat - 1))];
+      subNow = u.start <= 5;
       set3('through', 'Fish through it', u.start <= 5
         ? (u.end == null ? 'Only ' + subName + ' on radar, and it hangs around for at least the next ' + horizonTxt + '.' : 'Only ' + subName + ' on radar over you. It should let up in about ' + u.end + ' min, near ' + T(u.end) + '.')
         : 'Only ' + subName + ' headed your way, arriving near ' + T(u.start) + '.', 'through');
@@ -950,6 +1073,46 @@ RW.decide = function (inp) {
         out.reasons.push('The path is empty out to ' + horizonTxt + ' as well' + (far >= 0.04 ? ', but that far ahead a clear path has still turned wet about 1 time in ' + Math.round(1 / far) + '.' : '.'));
       }
       if (subAll >= 0.2) out.reasons.push('A few sprinkles may drift past. Nothing at the "' + tolName + '" level you set.');
+    }
+  }
+  /* rain passing close on its current track: said on dry calls only. The straight-line projection misses the spot,
+     so this does not change the call; it tells the person how near the miss is and how small a turn would close it. */
+  var nm = rad.near || null;
+  if (nm && nm.km <= 32.5 && (out.kind === 'clear' || out.kind === 'through' || (out.kind === 'mostly' && !(nm.inCircle && nm.lead <= sp.horizon)))) {
+    var many = tolCat === 1, beyond = nm.lead > sp.horizon, nmWhere = 'about ' + RW.fmtMi(nm.km) + ' to your ' + RW.compass(nm.bearing);
+    /* past the 90 minutes radar can time, rain sitting on the path itself is "lined up": a different case with its own count */
+    var lined = beyond && !!nm.onPath, nwhat = lined ? 'rain lined up like this' : 'rain passing this close';
+    var turn = nm.travelKm > 0 ? Math.atan(nm.km / nm.travelKm) * 180 / Math.PI : 90, nrec = RW.learnRecord(Lr, lined ? 'lined' : 'near', band), ntxt;
+    var nmAt = RW.fmtTime(Math.round((now + nm.lead * 60000) / 300000) * 300000, tz);          /* to the nearest 5 minutes: it is no finer than that */
+    if (nm.lead <= 5) ntxt = cap(tolName) + (many ? ' are' : ' is') + ' sliding past ' + nmWhere + ' right now.';
+    else if (lined) ntxt = cap(tolName) + (many ? ' are' : ' is') + ' lined up to reach you around ' + nmAt + ', which is further out than this page can time well.';
+    else {
+      ntxt = cap(tolName) + (many ? ' pass ' : ' passes ') + nmWhere + ' around ' + nmAt + ' if ' + (many ? 'they keep their' : 'it keeps its') + ' current track' + (beyond ? ', which is further out than this page can time well.' : '.');
+      if (turn >= 3 && turn <= 20) ntxt += ' A turn of about ' + Math.round(turn) + '° would put ' + (many ? 'them' : 'it') + ' over you.';
+    }
+    ntxt += nrec.n ? ' ' + cap(nwhat) + ' has reached this spot ' + nrec.ok + ' of ' + nrec.n + ' times (' + nrec.pok + ' of ' + nrec.pn + ' in the starting tests).'
+      : ' In the starting tests, ' + nwhat + ' reached the spot ' + nrec.pok + ' of ' + nrec.pn + ' times.';
+    out.reasons.push(ntxt); out.near = { lead: nm.lead, lined: lined };
+  }
+  /* a report from the person at the spot, under half an hour old */
+  var felt = inp.felt || null, feltOver = false, feltDoubt = false;
+  if (felt) {
+    var fAt = RW.fmtTime(felt.t, tz);
+    var radarWet = out.kind === 'hard' || out.kind === 'pack' || out.kind === 'packbreak' || out.kind === 'onoff' || out.kind === 'wait' || (out.kind === 'heavy' && heavySoon === 0);
+    if (felt.wet && !radarWet) {
+      if (out.kind === 'clear' || (out.kind === 'mostly' && all.lead > 5) || (out.kind === 'through' && !subNow)) {
+        /* rain on the person that radar does not show: nothing here can time it */
+        var radarSays = 'Going by radar alone the call would be "' + out.title + '": ' + out.line;
+        set3('wait', 'Hard to call', 'You reported rain at ' + fAt + ', but radar shows none over your spot, so this page cannot time it.', 'felt');
+        out.pred = { start: null, end: null }; out.near = null; feltOver = true;
+        out.reasons.unshift(radarSays);
+        out.reasons.unshift('Radar can miss drizzle and light rain that fall below its beam. Tap "Dry here" when it stops.');
+      } else if ((out.pred.start != null && out.pred.start > 5) || (out.kind === 'hitmiss' && all.lead > 5) || (out.kind === 'heavy' && heavySoon > 0)) {
+        out.reasons.unshift('You reported rain at ' + fAt + ', so it has reached you sooner than radar shows.');
+      }
+    } else if (!felt.wet && radarWet) {
+      feltDoubt = true;
+      out.cautions.push('You reported it dry at ' + fAt + ' while radar shows rain over your spot. It may be evaporating before it reaches the ground, or about to start.');
     }
   }
   if (shifted) out.reasons.push('That time is shifted ' + Math.abs(shifted) + ' min ' + (shifted > 0 ? 'earlier' : 'later') + ' than radar alone says, because past calls at this spot ran ' + (shifted > 0 ? 'late' : 'early') + ' by about that much.');
@@ -995,7 +1158,8 @@ RW.decide = function (inp) {
   if (sp.horizon < 45) c--;
   if (doubt) c--;
   if ((out.level === 'pack' || out.level === 'incoming') && nws && nws.maxPop < 20 && !(mod && mod.any)) c--;
-  out.confidence = c >= 2 ? 'good' : c === 1 ? 'fair' : 'low';
+  if (feltDoubt) c--;
+  out.confidence = feltOver ? 'low' : c >= 2 ? 'good' : c === 1 ? 'fair' : 'low';
   out.parts.spells = sp;
   return out;
 
@@ -1043,7 +1207,8 @@ var S = {
   motion: null, nc: null, ageMin: 0, storm: null, heavy: null, nearLight: null, cover: 0, here: null,
   model: null, modelAt: 0, modelErr: '', nwsMeta: null, hours: null, nwsAt: 0, nwsErr: '',
   alerts: null, alertsAt: 0, alertsErr: '', decision: null, playing: true, frameIx: -1, hold: 0, towns: [], bad: {},
-  learnAll: load('rw.learn.v1', {}), L: null, learnDirty: false, learnSaved: 0, needQ: [], needBusy: false, fetched: 0, loggedFor: 0
+  learnAll: load('rw.learn.v1', {}), L: null, learnDirty: false, learnSaved: 0, needQ: [], needBusy: false, fetched: 0, loggedFor: 0,
+  near: null, undoT: 0, undoTimer: 0, feltNote: ''
 };
 
 /* ---------- spot ---------- */
@@ -1075,7 +1240,7 @@ function useSpot(sp) {
   var lk = spotKey(sp);
   if (!S.learnAll || typeof S.learnAll !== 'object') S.learnAll = {};
   if (!RW.learnValid(S.learnAll[lk])) S.learnAll[lk] = RW.learnNew(Date.now());
-  S.L = S.learnAll[lk]; S.needQ = []; S.loggedFor = 0;
+  S.L = S.learnAll[lk]; S.needQ = []; S.loggedFor = 0; S.undoT = 0; S.feltNote = ''; S.near = null;
   S.frames = []; S.latestLabel = 0; S.motion = null; S.nc = null; S.radarAt = 0; S.radarTry = 0; S.radarErr = ''; S.radarBusy = false;
   S.model = null; S.modelAt = 0; S.modelErr = ''; S.hours = null; S.nwsAt = 0; S.nwsErr = ''; S.nwsMeta = null;
   S.alerts = null; S.alertsAt = 0; S.alertsErr = ''; S.tz = null; S.frameIx = -1;
@@ -1288,7 +1453,7 @@ function trackIfReady(force) {
 }
 function computeNowcast() {
   var fr = S.frames, n = fr.length, mos = S.mos;
-  if (!n || !mos || !S.motion || S.motionFor !== fr[n - 1].t) { if (!n) S.nc = null; return; }
+  if (!n || !mos || !S.motion || S.motionFor !== fr[n - 1].t) { if (!n) { S.nc = null; S.near = null; } return; }
   var last = fr[n - 1], idx = last.idx;
   S.ageMin = (Date.now() - (last.t - RW.FRAME_LAG_MIN * 60000)) / 60000;
   S.nc = RW.nowcast(idx, 512, mos.sx, mos.sy, S.motion, S.ageMin, 90, 5);
@@ -1303,6 +1468,40 @@ function computeNowcast() {
   var prev = fr[0]; fr.forEach(function (f) { if (Math.abs(f.t - (last.t - 1200000)) < Math.abs(prev.t - (last.t - 1200000))) prev = f; });
   var aNow = RW.coverage(idx, 512, mos.sx, mos.sy, 100, tolIdx), aPrev = RW.coverage(prev.idx, 512, mos.sx, mos.sy, 100, tolIdx);
   S.growing = prev !== last && aNow > 0.01 && aNow > 1.25 * aPrev;
+  /* closest pass of rain at the leave-for level on the projected track; only looked for while the path itself is quiet */
+  S.near = RW.nearFor(idx, 512, mos.sx, mos.sy, mos.kmPerPx, S.motion, S.ageMin, S.nc, RW.TOL[S.set.tol] || 2, last.t - prev.t >= 900000 ? prev.idx : null);
+}
+
+/* ---------- reports from the spot: "Raining on me" and "Dry here" ---------- */
+function freshFelt() {                                   /* the newest report, while it is under half an hour old */
+  var a = S.L && S.L.felt, f = a && a.length ? a[a.length - 1] : null;
+  return f && Date.now() - f.t <= 1800000 ? { wet: !!f.w, t: f.t } : null;
+}
+function tapFelt(wet) {
+  if (!S.L || !S.spot) return;
+  var f = RW.learnFelt(S.L, Date.now(), wet, (RW.TOL[S.set.tol] || 2) - 1);
+  S.undoT = f.t; S.feltNote = ''; S.learnDirty = true; saveLearn(true);
+  clearTimeout(S.undoTimer); S.undoTimer = setTimeout(function () { S.undoT = 0; renderFelt(); }, 60000);
+  update();
+}
+function undoFelt() {
+  clearTimeout(S.undoTimer);
+  if (S.L && S.undoT && RW.learnUnfelt(S.L, S.undoT)) {
+    S.learnDirty = true; saveLearn(true); S.feltNote = 'Removed that report.';
+    S.undoTimer = setTimeout(function () { S.feltNote = ''; renderFelt(); }, 8000);
+  }
+  S.undoT = 0; update();
+}
+function renderFelt() {
+  var box = $('felt'); if (!box) return;
+  box.hidden = !S.spot; if (!S.spot) return;
+  var f = freshFelt();
+  $('wetBtn').setAttribute('aria-pressed', f && f.wet ? 'true' : 'false');
+  $('dryBtn').setAttribute('aria-pressed', f && !f.wet ? 'true' : 'false');
+  $('feltMsg').textContent = S.feltNote || (f
+    ? 'Logged at ' + T(f.t) + ': ' + (f.wet ? 'raining on you' : 'dry at your spot') + '. Calls that cover the next 10 minutes are scored against that, ahead of radar.'
+    : 'Tap one while you are at the spot. The page scores its calls against what you report, ahead of radar.');
+  $('feltUndo').hidden = !(S.undoT && f && f.t === S.undoT);
 }
 
 /* ---------- decide + render ---------- */
@@ -1318,8 +1517,8 @@ function decideNow() {
   }
   S.decision = RW.decide({
     now: Date.now(), tz: S.tz, settings: S.set,
-    radar: S.nc ? { nc: S.nc, motion: S.motion || { ok: false }, ageMin: S.ageMin, storm: S.storm, heavy: S.heavy, cover: S.cover, pass: S.pass, growing: S.growing } : null,
-    model: S.model, nws: S.hours ? { hours: S.hours } : null, alerts: alerts, learn: S.L
+    radar: S.nc ? { nc: S.nc, motion: S.motion || { ok: false }, ageMin: S.ageMin, storm: S.storm, heavy: S.heavy, cover: S.cover, pass: S.pass, growing: S.growing, near: S.near } : null,
+    model: S.model, nws: S.hours ? { hours: S.hours } : null, alerts: alerts, learn: S.L, felt: freshFelt()
   });
   if (S.L && S.nc && !S.radarBusy && S.ncFor === S.latestLabel && RW.learnCall(S.L, Date.now(), S.decision, S.set)) S.learnDirty = true;
   if (!S.model && S.modelErr) S.decision.reasons.push('The forecast model did not load (' + S.modelErr + '), so nothing here looks past what radar can see. It retries each minute.');
@@ -1339,7 +1538,7 @@ function render() {
   var cu = $('cautions'); clear(cu); d.cautions.forEach(function (r) { cu.appendChild(el('li', { text: r })); });
   $('why').hidden = !(d.reasons.length || d.cautions.length);
   $('vTrack').textContent = trackText(d.track);
-  renderTimeline(); renderRadarText(); drawRadar(); renderAlerts(); renderCond(); renderData(); renderLearn(); saveLearn(false);
+  renderFelt(); renderTimeline(); renderRadarText(); drawRadar(); renderAlerts(); renderCond(); renderData(); renderLearn(); saveLearn(false);
   document.body.classList.toggle('nospot', !sp);
 }
 function trackText(t) {
@@ -1350,19 +1549,20 @@ function trackText(t) {
   return soft ? 'No scored calls of this kind here yet. In the starting tests, rain showed up after ' + t.pok + ' of ' + t.pn + '.' : 'No scored calls of this kind here yet. In the starting tests it held up ' + t.pok + ' of ' + t.pn + ' times.';
 }
 var CALL_ROWS = [['clear', 'You\u2019re clear', 'next hour stayed dry'], ['wait', 'Wait it out', 'eased within 10 min of the call'], ['pack', 'Pack up', 'rain outlasted the limit'],
-  ['arrive', 'Rain coming', 'arrived within 10 min of the call'], ['hitmiss', 'Hit-or-miss showers', 'rain did show up'], ['mostly', 'Mostly clear', 'rain did show up']];
+  ['arrive', 'Rain coming', 'arrived within 10 min of the call'], ['hitmiss', 'Hit-or-miss showers', 'rain did show up'], ['mostly', 'Mostly clear', 'rain did show up'],
+  ['near', 'Rain passing close', 'rain did reach the spot'], ['lined', 'Rain lined up past 90 min', 'rain did reach the spot']];
 function renderLearn() {
   var L = S.L, box = $('lrBody'); if (!box) return;
   if ($('learned') && !$('learned').open) return;                 /* build it only while the panel is open */
   clear(box);
   if (!L) { box.appendChild(el('p', { class: 'dim', text: 'Set a spot first.' })); return; }
-  var scored = 0; Object.keys(L.rec).forEach(function (k) { scored += L.rec[k][0]; });
+  var scored = 0; Object.keys(L.rec).forEach(function (k) { if (k !== 'near' && k !== 'lined') scored += L.rec[k][0]; });   /* those two re-count dry calls that carried a passing-close line */
   box.appendChild(el('p', { text: scored || L.steps
     ? scored + ' calls and ' + L.steps + ' step-by-step forecasts scored at this spot since ' + new Date(L.since).toLocaleDateString() + '. ' + L.calls.length + ' calls are waiting for their hour to play out.'
     : 'Nothing scored at this spot yet. A call is scored once the time it covers has passed, so the first results show up an hour or two after the first calls. Until then the page runs on its starting tests.' }));
-  var tb = el('tbody');
+  var tb = el('tbody'), lvl = (RW.TOL[S.set.tol] || 2) - 1;
   CALL_ROWS.forEach(function (r) {
-    var t = RW.learnRecord(L, r[0]);
+    var t = RW.learnRecord(L, r[0], lvl);
     tb.appendChild(el('tr', null, [el('th', { scope: 'row', text: r[1] }), el('td', { text: t.n ? t.ok + ' of ' + t.n : 'none yet' }), el('td', { text: t.pok + ' of ' + t.pn }), el('td', { class: 'dim', text: r[2] })]));
   });
   box.appendChild(el('div', { class: 'scroll' }, [el('table', null, [el('thead', null, [el('tr', null, [el('th', { scope: 'col', text: 'Call' }), el('th', { scope: 'col', text: 'This spot' }), el('th', { scope: 'col', text: 'Starting tests' }), el('th', { scope: 'col', text: 'Counts as right when' })])]), tb])]));
@@ -1375,6 +1575,20 @@ function renderLearn() {
   };
   box.appendChild(el('p', { text: tim('Rain ending', L.errs.end, be) }));
   box.appendChild(el('p', { text: tim('Rain arriving', L.errs.arr, ba) }));
+  /* what the person reported from the spot, and how radar compared */
+  var fl = L.felt || [], fn = L.feltN || [0, 0, 0, 0], fsum = fn[0] + fn[1] + fn[2] + fn[3], times = function (n) { return n === 1 ? 'once' : n + ' times'; };
+  box.appendChild(el('p', { text: fsum
+    ? 'Your reports: ' + fsum + ' checked against radar, and radar agreed with ' + (fn[0] + fn[1]) + ' of them. It showed rain while you were dry ' + times(fn[2]) + ', and you felt rain it did not show ' + times(fn[3]) + '.'
+    : fl.length ? 'Your reports: ' + fl.length + ' logged. The radar frames to compare them with are not in yet.'
+    : 'Your reports: none yet. "Raining on me" and "Dry here", under the call at the top, are how this page learns what radar missed.' }));
+  if (fl.length) {
+    var fu = el('ul', { class: 'hist' });
+    fl.slice(-5).reverse().forEach(function (f) {
+      fu.appendChild(el('li', { text: new Date(f.t).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) + ', ' + T(f.t) + ': ' + (f.w ? 'raining on you' : 'dry at your spot') +
+        (!f.c ? '. Radar frame not in yet.' : f.r == null ? '.' : f.r ? '. Radar showed rain.' : '. Radar showed nothing.') }));
+    });
+    box.appendChild(el('p', { class: 'note', text: 'Latest reports (kept for three days)' })); box.appendChild(fu);
+  }
   var b = (RW.TOL[S.set.tol] || 2) - 1, ob = el('tbody'), bins = ['under 5%', '5 to 20%', '20 to 50%', '50 to 80%', '80% and up'], mid = [0.02, 0.1, 0.3, 0.6, 0.9];
   bins.forEach(function (nm, i) {
     var tr = el('tr', null, [el('th', { scope: 'row', text: nm })]);
@@ -1619,6 +1833,9 @@ function init() {
     var done = function () { say('Link copied. It opens this spot directly.'); };
     try { navigator.clipboard.writeText(location.href).then(done, function () { say('Copy was blocked. The link is in the address bar.'); }); } catch (e) { say('Copy was blocked. The link is in the address bar.'); }
   });
+  $('wetBtn').addEventListener('click', function () { tapFelt(true); });
+  $('dryBtn').addEventListener('click', function () { tapFelt(false); });
+  $('feltUndo').addEventListener('click', undoFelt);
   $('learned').addEventListener('toggle', renderLearn);
   $('lrCopy').addEventListener('click', function () {
     var txt = JSON.stringify({ rw: 1, spot: S.spot ? spotKey(S.spot) : '', L: S.L });
