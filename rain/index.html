@@ -1264,7 +1264,7 @@ var S = {
   alerts: null, alertsAt: 0, alertsErr: '', decision: null, playing: true, frameIx: -1, hold: 0, towns: [], bad: {},
   learnAll: load('rw.learn.v1', {}), L: null, learnDirty: false, learnSaved: 0, needQ: [], needBusy: false, fetched: 0, loggedFor: 0,
   near: null, undoT: 0, undoTimer: 0, feltNote: '',
-  fine: {}, fineMos: {}, fineBusy: false, tiles: {}, tileKeys: [], zoomLive: null, pinch: null, drawPending: false
+  fine: {}, fineMos: {}, fineBusy: false, tiles: {}, tileKeys: [], zoomLive: null, pinch: null, drawPending: false, zoomAt: 0, zoomTimer: 0
 };
 
 /* ---------- spot ---------- */
@@ -1438,7 +1438,7 @@ function loadFine(z, label) {
 /* one frame at a time, newest first; a failed frame is retried after two minutes and the coarse frame stands in */
 function pumpFine() {
   var z = fineZ(+S.set.zoom || 0);
-  if (S.fineBusy || !z || !S.spot || !S.frames.length || document.hidden) return;
+  if (S.fineBusy || !z || !S.spot || !S.frames.length || document.hidden || Date.now() - S.zoomAt < 350) return;
   var keep = {}; S.frames.forEach(function (f) { keep[f.t] = 1; });
   Object.keys(S.fine).forEach(function (k) { if (!keep[+k.split(':')[1]]) delete S.fine[k]; });
   var now = Date.now(), want = S.frames.map(function (f) { return f.t; }).reverse().filter(function (t) {
@@ -1806,6 +1806,7 @@ function tileReady(im) { return !!(im && im.complete && im.naturalWidth > 0); }
 function mapTile(svc, z, x, y) {
   var key = svc + '/' + z + '/' + y + '/' + x, im = S.tiles[key];
   if (im) return im;
+  if (Date.now() - S.zoomAt < 350) return null;            /* zoom still changing: no downloads for levels tapped past */
   while (S.tileKeys.length >= 120) delete S.tiles[S.tileKeys.shift()];
   im = new Image(); im.onload = requestDraw;
   im.src = USGS + svc + '/MapServer/tile/' + z + '/' + y + '/' + x;
@@ -1828,7 +1829,7 @@ function drawMap(g, W, sc, dpr, zoom) {
       var xw = ((tx % n) + n) % n, dx = W / 2 + (tx * 256 - wx) * s, dy = W / 2 + (ty * 256 - wy) * s, dw = 256 * s + 0.6;
       var im = mapTile(L.svc, tz, xw, ty);
       if (tileReady(im)) { g.drawImage(im, dx, dy, dw, dw); any = true; continue; }
-      for (var up = 1; up <= 3 && tz - up >= 0; up++) {           /* while it loads, a coarser tile already in hand stands in */
+      for (var up = 1; up <= 5 && tz - up >= 0; up++) {           /* while it loads, a coarser tile already in hand stands in */
         var f = 1 << up, pim = S.tiles[L.svc + '/' + (tz - up) + '/' + (ty >> up) + '/' + (xw >> up)];
         if (tileReady(pim)) { var sz = 256 / f; g.drawImage(pim, (xw % f) * sz, (ty % f) * sz, sz, sz, dx, dy, dw, dw); any = true; break; }
       }
@@ -1936,8 +1937,9 @@ function zoomButtons() {
   $('zoomIn').disabled = z >= ZMAX - 1e-6; $('zoomOut').disabled = z <= 1e-6;
 }
 function commitZoom(z) {
-  S.set.zoom = Math.round(clampZoom(z) * 100) / 100; S.zoomLive = null; S.pinch = null;
-  store('rw.settings', S.set); zoomButtons(); requestDraw(); pumpFine();
+  S.set.zoom = Math.round(clampZoom(z) * 100) / 100; S.zoomLive = null; S.pinch = null; S.zoomAt = Date.now();
+  store('rw.settings', S.set); zoomButtons(); requestDraw();
+  clearTimeout(S.zoomTimer); S.zoomTimer = setTimeout(function () { requestDraw(); pumpFine(); }, 400);
 }
 /* a pinch (or a trackpad pinch on a computer) changes the zoom live and saves it when the fingers lift */
 function pinchStart(src, d0) {
