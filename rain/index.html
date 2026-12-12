@@ -119,7 +119,11 @@ td.num,th.num{text-align:right;padding-right:0;width:3.6rem}
 </section>
 
 <style>
-#rc{display:block;width:100%;height:auto;aspect-ratio:1;border-radius:.8rem;background:#081116;margin-top:.7rem}
+.rwrap{position:relative;margin-top:.7rem}
+#rc{display:block;width:100%;height:auto;aspect-ratio:1;border-radius:.8rem;background:#081116;touch-action:pan-y;-webkit-user-select:none;user-select:none}
+.zbtns{position:absolute;top:.5rem;right:.5rem;display:flex;flex-direction:column;gap:.4rem}
+.zb{width:44px;height:44px;border-radius:.6rem;border:1px solid var(--line);background:rgba(8,17,22,.78);color:var(--fog);font:600 1.5rem/1 ui-rounded,system-ui,sans-serif;cursor:pointer;touch-action:manipulation}
+.zb:disabled{opacity:.35;cursor:default}
 .row{display:flex;flex-wrap:wrap;gap:.5rem;margin-top:.6rem;align-items:center}
 .legend{display:flex;flex-wrap:wrap;gap:.3rem .9rem;margin-top:.6rem;font-size:.84rem;color:var(--reed)}
 .legend i{display:inline-block;width:.8rem;height:.8rem;border-radius:.2rem;margin-right:.35rem;vertical-align:-.08rem}
@@ -127,15 +131,21 @@ td.num,th.num{text-align:right;padding-right:0;width:3.6rem}
 <section id="radar">
   <h2>Radar</h2>
   <p id="radarLine"></p>
-  <canvas id="rc" width="680" height="680" role="img" aria-label="Radar loop centered on your spot. The text above describes it."></canvas>
+  <div class="rwrap">
+    <canvas id="rc" width="680" height="680" role="img" aria-label="Radar loop centered on your spot. The text above describes it."></canvas>
+    <div class="zbtns">
+      <button class="zb" id="zoomIn" type="button" aria-label="Zoom in">+</button>
+      <button class="zb" id="zoomOut" type="button" aria-label="Zoom out">&#8722;</button>
+    </div>
+  </div>
   <div class="row">
     <button class="btn" id="playBtn" type="button">Pause loop</button>
-    <button class="btn" id="rangeBtn" type="button">Zoom in</button>
   </div>
   <div class="legend">
     <span><i style="background:var(--c1)"></i>sprinkles</span><span><i style="background:var(--c2)"></i>light</span><span><i style="background:#0b840e"></i>moderate</span><span><i style="background:var(--c4)"></i>heavy</span><span><i style="background:var(--c5)"></i>storm core</span>
   </div>
   <p class="note">The amber dot is your spot. Whatever sits on the dashed line is headed for you, and the marks show when it arrives. Rings are distance from the spot.</p>
+  <p class="note">Pinch the radar, or use + and &#8722;, to zoom from the wide view down to about a mile across; it stays centered on your spot, and the bottom corner says how wide the view is. Zoomed in, a map shows underneath and the colors turn into blocks: each block is one cell of the radar picture, about a third of a mile across, and the radar shows nothing smaller. Map: USDA and USGS, The National Map.</p>
 </section>
 
 <style>
@@ -197,6 +207,8 @@ footer a{color:var(--reed)}
   <select id="waitSel"><option value="15">15 minutes</option><option value="30">30 minutes</option><option value="45">45 minutes</option><option value="60">1 hour</option><option value="90">1 hour 30 minutes</option></select>
   <label for="staySel">How much longer I plan to stay</label>
   <select id="staySel"><option value="1">1 hour</option><option value="2">2 hours</option><option value="3">3 hours</option><option value="4">4 hours</option><option value="6">6 hours</option></select>
+  <label for="mapSel">Map under the zoomed-in radar</label>
+  <select id="mapSel"><option value="photo">Satellite photo with creeks</option><option value="topo">Topographic map with roads and names</option><option value="none">No map</option></select>
   <label class="check" id="awakeRow"><input type="checkbox" id="awakeChk"> Keep the screen on while this page is open</label>
   <p class="note">Spots and settings are saved on this phone only. The page refreshes itself while it is open: radar every 5 minutes, alerts every 2.</p>
 </details>
@@ -268,12 +280,13 @@ textarea{display:block;width:100%;min-height:6rem;margin-top:.6rem;padding:.6rem
     <li>It has no lightning data. Strong radar cores and thunder in the forecasts stand in for it. If you hear thunder, leave whatever this page says.</li>
     <li>It does not watch the creek. Water can rise from rain upstream after the sky over you clears.</li>
     <li>Light echoes are sometimes rain that evaporates before reaching the ground, so "sprinkles" on radar can be dry on the bank.</li>
+    <li>Zooming in does not add detail the radar does not have. The finest picture is made of cells about a third of a mile across, so a shower smaller than that, or rain passing between two cells, does not show. The calls are worked out from the coarser picture they were tested on, half a mile to two-thirds of a mile per pixel depending on how far north the spot is, whatever the zoom.</li>
     <li>The bands and cut-offs above are choices made by the builder, tuned on the two test events. The page also assumes the scans inside a radar frame are about 6 minutes older than the frame's label; that offset is an estimate, not a measurement.</li>
   </ul>
 </details>
 
 <footer>
-  <p>Radar: Iowa Environmental Mesonet, from NWS NEXRAD. Forecast model: <a href="https://open-meteo.com/">Open-Meteo</a> (CC BY 4.0), from NOAA models. Hourly forecast and alerts: National Weather Service. Town positions: GeoNames.</p>
+  <p>Radar: Iowa Environmental Mesonet, from NWS NEXRAD. Forecast model: <a href="https://open-meteo.com/">Open-Meteo</a> (CC BY 4.0), from NOAA models. Hourly forecast and alerts: National Weather Service. Town positions: GeoNames. Maps: USDA and USGS, <a href="https://www.usgs.gov/programs/national-geospatial-program/national-map">The National Map</a> (public domain).</p>
 </footer>
 </main>
 
@@ -353,7 +366,28 @@ RW.toMosaicPx = function (mos, lat, lon) {
   return { x: x - mos.tx0 * 256, y: y - mos.ty0 * 256 };
 };
 RW.KM_PER_MI = 1.609344;
-var DIRS = ['N', 'NNE', 'NE', 'ENE', 'E', 'ESE', 'SE', 'SSE', 'S', 'SSW', 'SW', 'WSW', 'W', 'WNW', 'NW', 'NNW'];
+/* The same kind of 2 x 2 tile mosaic at any tile zoom z. Only the zoomed-in radar picture uses it (z 9 and 11);
+   calls, tracking and learning stay on the zoom-7 mosaic above. The spot always sits 128 to 384 px from the left
+   and top, so a view up to 256 px wide around it never runs off the mosaic. */
+RW.mosaicAt = function (lat, lon, z) {
+  var W = 256 * Math.pow(2, z), x = (lon + 180) / 360 * W, s = Math.sin(lat * Math.PI / 180);
+  var y = (0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI)) * W;
+  var tx0 = Math.floor((x - 128) / 256), ty0 = Math.floor((y - 128) / 256);
+  return { z: z, tx0: tx0, ty0: ty0, sx: x - tx0 * 256, sy: y - ty0 * 256, wx: x, wy: y,
+           kmPerPx: 156.54303392 * Math.cos(lat * Math.PI / 180) / Math.pow(2, z) };
+};
+/* range rings for a view whose half-width is halfMi miles: three evenly spaced rings on a round step */
+var RING_STEPS = [0.05, 0.1, 0.2, 0.25, 0.5, 1, 2, 2.5, 5, 10, 20, 25, 50, 100];
+RW.ringMiles = function (halfMi) {
+  var step = RING_STEPS[0];
+  for (var i = 0; i < RING_STEPS.length; i++) if (3 * RING_STEPS[i] <= 0.95 * halfMi) step = RING_STEPS[i];
+  return [1, 2, 3].map(function (k) { return Math.round(k * step * 100) / 100; });
+};
+RW.fmtAcross = function (km) {
+  var mi = km / RW.KM_PER_MI;
+  return (mi >= 10 ? Math.round(mi) : Math.round(mi * 10) / 10) + ' mi across';
+};
+var DIRS =['N', 'NNE', 'NE', 'ENE', 'E', 'ESE', 'SE', 'SSE', 'S', 'SSW', 'SW', 'WSW', 'W', 'WNW', 'NW', 'NNW'];
 RW.compass = function (deg) { return DIRS[Math.round((((deg % 360) + 360) % 360) / 22.5) % 16]; };
 /* bearing (deg clockwise from north) of an image-space vector: +x east, +y south */
 RW.bearingOf = function (dx, dy) { return ((Math.atan2(dx, -dy) * 180 / Math.PI) + 360) % 360; };
@@ -1200,15 +1234,37 @@ function errText(e) { return e && e.name === 'AbortError' ? 'timed out' : (e && 
 function c4(n) { return String(parseFloat(n.toFixed(4))); }
 function assign(a, b) { for (var k in b) if (Object.prototype.hasOwnProperty.call(b, k)) a[k] = b[k]; return a; }
 
-var DEF = { tol: 'light', waitMax: 30, stayH: 2, awake: false, range: 'wide' };
+/* Radar zoom: zoom 0 shows 256 zoom-7 radar pixels across (about 168 mi here), and each step of 1 halves that.
+   0 and 1 are the two views the page had before zoom existed. ZMAX is about 0.9 mi across. */
+var ZMAX = 7.5;
+/* Maps drawn under the radar once zoomed in past step 1. All USGS The National Map, public domain, no key.
+   dim darkens the layer so radar colours stay readable; hydro is the transparent stream and creek-name layer. */
+var USGS = 'https://basemap.nationalmap.gov/arcgis/rest/services/';
+var MAPS = {
+  photo: [{ svc: 'USGSImageryOnly', dim: 0.5 }, { svc: 'USGSHydroCached', alpha: 0.9 }],
+  topo: [{ svc: 'USGSTopo', dim: 0.55 }]
+};
+var DEF = { tol: 'light', waitMax: 30, stayH: 2, awake: false, zoom: 0, map: 'photo' };
+/* settings saved before zoom existed carry range 'wide' or 'near'; 'near' was zoom step 1 */
+function loadSettings() {
+  var s = load('rw.settings', {});
+  if (!s || typeof s !== 'object') s = {};
+  if (s.zoom == null && s.range === 'near') s.zoom = 1;
+  delete s.range;
+  s = assign(assign({}, DEF), s);
+  s.zoom = Math.max(0, Math.min(ZMAX, +s.zoom || 0));
+  if (!MAPS[s.map] && s.map !== 'none') s.map = DEF.map;
+  return s;
+}
 var S = {
-  spot: null, set: assign(assign({}, DEF), load('rw.settings', {})), spots: load('rw.spots', []), tz: null,
+  spot: null, set: loadSettings(), spots: load('rw.spots', []), tz: null,
   mos: null, frames: [], latestLabel: 0, quorum: '', radarErr: '', radarAt: 0, radarTry: 0, radarBusy: false,
   motion: null, nc: null, ageMin: 0, storm: null, heavy: null, nearLight: null, cover: 0, here: null,
   model: null, modelAt: 0, modelErr: '', nwsMeta: null, hours: null, nwsAt: 0, nwsErr: '',
   alerts: null, alertsAt: 0, alertsErr: '', decision: null, playing: true, frameIx: -1, hold: 0, towns: [], bad: {},
   learnAll: load('rw.learn.v1', {}), L: null, learnDirty: false, learnSaved: 0, needQ: [], needBusy: false, fetched: 0, loggedFor: 0,
-  near: null, undoT: 0, undoTimer: 0, feltNote: ''
+  near: null, undoT: 0, undoTimer: 0, feltNote: '',
+  fine: {}, fineMos: {}, fineBusy: false, tiles: {}, tileKeys: [], zoomLive: null, pinch: null, drawPending: false
 };
 
 /* ---------- spot ---------- */
@@ -1240,7 +1296,7 @@ function useSpot(sp) {
   var lk = spotKey(sp);
   if (!S.learnAll || typeof S.learnAll !== 'object') S.learnAll = {};
   if (!RW.learnValid(S.learnAll[lk])) S.learnAll[lk] = RW.learnNew(Date.now());
-  S.L = S.learnAll[lk]; S.needQ = []; S.loggedFor = 0; S.undoT = 0; S.feltNote = ''; S.near = null;
+  S.L = S.learnAll[lk]; S.needQ = []; S.loggedFor = 0; S.undoT = 0; S.feltNote = ''; S.near = null; S.fine = {}; S.fineMos = {};
   S.frames = []; S.latestLabel = 0; S.motion = null; S.nc = null; S.radarAt = 0; S.radarTry = 0; S.radarErr = ''; S.radarBusy = false;
   S.model = null; S.modelAt = 0; S.modelErr = ''; S.hours = null; S.nwsAt = 0; S.nwsErr = ''; S.nwsMeta = null;
   S.alerts = null; S.alertsAt = 0; S.alertsErr = ''; S.tz = null; S.frameIx = -1;
@@ -1356,6 +1412,43 @@ function loadFrame(label, mos) {
     var hs = RW.sampleDisc(idx, 512, mos.sx, mos.sy, 2.5);
     return { t: label, idx: idx, canvas: c, ge: hs ? hs.ge : [0, 0, 0, 0, 0], inexact: dec.inexact };
   });
+}
+/* ---------- finer radar tiles for the zoomed-in picture (display only) ----------
+   The composite's cells are about 0.48 by 0.55 km. Zoom-7 pixels (about 1.06 km) skip some of them; zoom-9 tiles
+   show every cell, and zoom-11 tiles draw each cell's edges within about 70 m. Nothing here feeds the calls. */
+function fineZ(zoom) { return zoom >= 4 ? 11 : zoom >= 2 ? 9 : 0; }
+function loadFine(z, label) {
+  var mos = S.fineMos[z] || (S.fineMos[z] = RW.mosaicAt(S.spot.lat, S.spot.lon, z)), ps = [];
+  for (var j = 0; j < 2; j++) for (var i = 0; i < 2; i++)
+    ps.push(loadTile(IEM + '/cache/tile.py/1.0.0/ridge::USCOMP-N0Q-' + stamp(label) + '/' + z + '/' + (mos.tx0 + i) + '/' + (mos.ty0 + j) + '.png'));
+  return Promise.all(ps).then(function (ims) {
+    var c = document.createElement('canvas'); c.width = c.height = 512;
+    var g = c.getContext('2d', { willReadFrequently: true });
+    g.imageSmoothingEnabled = false;
+    for (var k = 0; k < 4; k++) g.drawImage(ims[k], (k % 2) * 256, (k >> 1) * 256);
+    var idx = RW.decodeRGBA(g.getImageData(0, 0, 512, 512).data, 512 * 512).idx, img = g.createImageData(512, 512), o = img.data;
+    for (var p = 0, q = 0; p < idx.length; p++, q += 4) {           /* same repaint as loadFrame: nothing under 10 dBZ */
+      var v = idx[p];
+      if (v >= 85) { var col = RW.PAL[v]; o[q] = col >> 16 & 255; o[q + 1] = col >> 8 & 255; o[q + 2] = col & 255; o[q + 3] = 255; }
+    }
+    g.putImageData(img, 0, 0);
+    return { canvas: c, mos: mos };
+  });
+}
+/* one frame at a time, newest first; a failed frame is retried after two minutes and the coarse frame stands in */
+function pumpFine() {
+  var z = fineZ(+S.set.zoom || 0);
+  if (S.fineBusy || !z || !S.spot || !S.frames.length || document.hidden) return;
+  var keep = {}; S.frames.forEach(function (f) { keep[f.t] = 1; });
+  Object.keys(S.fine).forEach(function (k) { if (!keep[+k.split(':')[1]]) delete S.fine[k]; });
+  var now = Date.now(), want = S.frames.map(function (f) { return f.t; }).reverse().filter(function (t) {
+    var e = S.fine[z + ':' + t]; return !e || (e.fail && now - e.fail > 120000);
+  });
+  if (!want.length) return;
+  var t = want[0], key = z + ':' + t, sp = S.spot;
+  S.fineBusy = true;
+  loadFine(z, t).then(function (r) { if (S.spot === sp) S.fine[key] = r; }, function () { if (S.spot === sp) S.fine[key] = { fail: Date.now() }; })
+    .then(function () { S.fineBusy = false; if (S.spot === sp) { requestDraw(); pumpFine(); } });
 }
 function loadRadar() {
   if (S.radarBusy || !S.spot) return Promise.resolve();
@@ -1506,7 +1599,7 @@ function renderFelt() {
 
 /* ---------- decide + render ---------- */
 var queued = false;
-function update() { if (queued) return; queued = true; (window.requestAnimationFrame || setTimeout)(function () { queued = false; computeNowcast(); decideNow(); render(); }); }
+function update() { if (queued) return; queued = true; (window.requestAnimationFrame || setTimeout)(function () { queued = false; computeNowcast(); decideNow(); render(); pumpFine(); }); }
 function decideNow() {
   if (!S.spot) { S.decision = { level: 'unknown', title: 'Pick your spot', line: 'Paste coordinates or share your location under "Spot and settings" below.', reasons: [], cautions: [], confidence: '' }; return; }
   var radarPending = !S.nc && !S.radarErr && (S.radarBusy || !S.radarAt);
@@ -1706,28 +1799,96 @@ function renderData() {
 }
 
 /* ---------- radar picture ---------- */
+function zoomNow() { return S.zoomLive != null ? S.zoomLive : (+S.set.zoom || 0); }
+/* map tile zoom: about one tile pixel per screen point (two device pixels on a sharp screen), at most 16 */
+function mapZ(sc, dpr) { return Math.max(3, Math.min(16, Math.floor(7 + Math.log(sc / dpr * Math.min(2, dpr)) / Math.LN2))); }
+function tileReady(im) { return !!(im && im.complete && im.naturalWidth > 0); }
+function mapTile(svc, z, x, y) {
+  var key = svc + '/' + z + '/' + y + '/' + x, im = S.tiles[key];
+  if (im) return im;
+  while (S.tileKeys.length >= 120) delete S.tiles[S.tileKeys.shift()];
+  im = new Image(); im.onload = requestDraw;
+  im.src = USGS + svc + '/MapServer/tile/' + z + '/' + y + '/' + x;
+  S.tiles[key] = im; S.tileKeys.push(key);
+  return im;
+}
+/* The map under the radar. It fades in between zoom steps 1 and 2, so the two old views look as before.
+   During a pinch the tile zoom is held where the pinch began. Returns how strongly it was drawn (0 to 1). */
+function drawMap(g, W, sc, dpr, zoom) {
+  var layers = MAPS[S.set.map], fade = Math.max(0, Math.min(1, zoom - 1)), mos = S.mos;
+  if (!layers || !fade) return 0;
+  var tz = S.pinch ? S.pinch.tz : mapZ(sc, dpr), k = Math.pow(2, tz - 7), s = sc / k, n = Math.pow(2, tz);
+  var wx = mos.wx * k, wy = mos.wy * k, half = W / 2 / s, drew = 0;
+  var x0 = Math.floor((wx - half) / 256), x1 = Math.floor((wx + half) / 256);
+  var y0 = Math.max(0, Math.floor((wy - half) / 256)), y1 = Math.min(n - 1, Math.floor((wy + half) / 256));
+  layers.forEach(function (L) {
+    var any = false;
+    g.globalAlpha = fade * (L.alpha || 1);
+    for (var ty = y0; ty <= y1; ty++) for (var tx = x0; tx <= x1; tx++) {
+      var xw = ((tx % n) + n) % n, dx = W / 2 + (tx * 256 - wx) * s, dy = W / 2 + (ty * 256 - wy) * s, dw = 256 * s + 0.6;
+      var im = mapTile(L.svc, tz, xw, ty);
+      if (tileReady(im)) { g.drawImage(im, dx, dy, dw, dw); any = true; continue; }
+      for (var up = 1; up <= 3 && tz - up >= 0; up++) {           /* while it loads, a coarser tile already in hand stands in */
+        var f = 1 << up, pim = S.tiles[L.svc + '/' + (tz - up) + '/' + (ty >> up) + '/' + (xw >> up)];
+        if (tileReady(pim)) { var sz = 256 / f; g.drawImage(pim, (xw % f) * sz, (ty % f) * sz, sz, sz, dx, dy, dw, dw); any = true; break; }
+      }
+    }
+    /* darkened less as you zoom in, so the creek and roads still show through rain at the closest zooms */
+    if (any && L.dim) { g.globalAlpha = fade * L.dim * (1 - 0.3 * Math.max(0, Math.min(1, (zoom - 3) / 3))); g.fillStyle = '#081116'; g.fillRect(0, 0, W, W); }
+    if (any) drew = fade;
+  });
+  g.globalAlpha = 1;
+  return drew;
+}
+/* drawImage with the source rectangle kept inside the image (some Safari versions draw nothing otherwise) */
+function blit(g, img, sx, sy, sw, sh, dx, dy, dw, dh) {
+  var kx = dw / sw, ky = dh / sh, iw = img.width, ih = img.height;
+  if (sx < 0) { dx -= sx * kx; dw += sx * kx; sw += sx; sx = 0; }
+  if (sy < 0) { dy -= sy * ky; dh += sy * ky; sh += sy; sy = 0; }
+  if (sx + sw > iw) { dw -= (sx + sw - iw) * kx; sw = iw - sx; }
+  if (sy + sh > ih) { dh -= (sy + sh - ih) * ky; sh = ih - sy; }
+  if (sw > 0 && sh > 0) g.drawImage(img, sx, sy, sw, sh, dx, dy, dw, dh);
+}
+function requestDraw() { if (S.drawPending) return; S.drawPending = true; (window.requestAnimationFrame || setTimeout)(drawRadar); }
 function drawRadar() {
+  S.drawPending = false;
   var cv = $('rc'); if (!cv) return;
   var cssW = cv.clientWidth || 340, dpr = Math.min(2.5, window.devicePixelRatio || 1), W = Math.round(cssW * dpr);
   if (cv.width !== W) { cv.width = W; cv.height = W; }
   var g = cv.getContext('2d');
-  g.fillStyle = '#081116'; g.fillRect(0, 0, W, W);
+  g.globalAlpha = 1; g.fillStyle = '#081116'; g.fillRect(0, 0, W, W);
+  g.lineJoin = 'round';                                              /* text halos without spikes on letters like M and N */
   var mos = S.mos; if (!mos) return;
-  var half = S.set.range === 'near' ? 64 : 128, sc = W / (2 * half), cx = W / 2, cy = W / 2, u = dpr;
+  /* span = view width in zoom-7 radar pixels; sc = device pixels per zoom-7 pixel */
+  var zoom = zoomNow(), span = 256 / Math.pow(2, zoom), sc = W / span, cx = W / 2, cy = W / 2, u = dpr;
+  var mapOn = drawMap(g, W, sc, dpr, zoom);
   var fr = S.frames, n = fr.length, f = n ? fr[Math.max(0, Math.min(n - 1, S.frameIx < 0 ? n - 1 : S.frameIx))] : null;
-  if (f) { g.imageSmoothingEnabled = true; try { g.imageSmoothingQuality = 'high'; } catch (e) {} g.globalAlpha = 0.92; g.drawImage(f.canvas, mos.sx - half, mos.sy - half, 2 * half, 2 * half, 0, 0, W, W); g.globalAlpha = 1; }
+  if (f) {
+    /* zoomed in, the finer tiles for this frame if they are in; the zoom-7 frame stands in until then */
+    var fine = S.fine[fineZ(zoom) + ':' + f.t], src = fine && fine.canvas ? fine : { canvas: f.canvas, mos: mos };
+    var k = Math.pow(2, src.mos.z - 7), half = span / 2 * k;
+    g.imageSmoothingEnabled = sc / k / u <= 3;                       /* radar pixels wider than 3 points: sharp-edged cells */
+    try { g.imageSmoothingQuality = 'high'; } catch (e) {}
+    /* 0.92 with no map, as before; over a map 0.72, easing to 0.6 by zoom step 6 so the map stays readable under rain */
+    g.globalAlpha = 0.92 - mapOn * (0.2 + 0.12 * Math.max(0, Math.min(1, (zoom - 3) / 3)));
+    blit(g, src.canvas, src.mos.sx - half, src.mos.sy - half, 2 * half, 2 * half, 0, 0, W, W);
+    g.globalAlpha = 1; g.imageSmoothingEnabled = true;
+  }
   var pxPerMi = RW.KM_PER_MI / mos.kmPerPx * sc;
-  /* range rings */
+  /* range rings: three on a round step that fits the view. Their labels, the spot and the zoom buttons are kept clear of town names. */
+  var placed = [[cx - 40 * u, cy - 14 * u, cx + 40 * u, cy + 14 * u], [W - 58 * u, 0, W, 108 * u]];
   g.lineWidth = 1 * u; g.font = (11 * u) + 'px ui-rounded, system-ui, sans-serif'; g.textBaseline = 'middle';
-  (S.set.range === 'near' ? [10, 20, 40] : [25, 50, 75]).forEach(function (mi) {
-    var r = mi * pxPerMi; g.strokeStyle = 'rgba(219,228,225,.28)'; g.beginPath(); g.arc(cx, cy, r, 0, Math.PI * 2); g.stroke();
+  RW.ringMiles(span / 2 * mos.kmPerPx / RW.KM_PER_MI).forEach(function (mi) {
+    var r = mi * pxPerMi; g.strokeStyle = mapOn ? 'rgba(219,228,225,.45)' : 'rgba(219,228,225,.28)'; g.lineWidth = 1 * u; g.beginPath(); g.arc(cx, cy, r, 0, Math.PI * 2); g.stroke();
     var lx = cx + r * 0.7071 + 3 * u, ly = cy - r * 0.7071;
-    if (lx < W - 30 * u && ly > 8 * u) { g.fillStyle = 'rgba(219,228,225,.7)'; g.textAlign = 'left'; g.fillText(mi + ' mi', lx, ly); }
+    if (lx < W - 30 * u && ly > 8 * u) {
+      g.textAlign = 'left'; g.lineWidth = 3 * u; g.strokeStyle = 'rgba(8,17,22,.85)'; g.strokeText(mi + ' mi', lx, ly); g.fillStyle = 'rgba(219,228,225,.8)'; g.fillText(mi + ' mi', lx, ly);
+      placed.push([lx - 2 * u, ly - 8 * u, lx + g.measureText(mi + ' mi').width + 2 * u, ly + 8 * u]);
+    }
   });
-  /* towns */
-  var placed = [[cx - 40 * u, cy - 14 * u, cx + 40 * u, cy + 14 * u]];
+  /* towns (the topographic map has its own names) */
   g.textAlign = 'left';
-  S.towns.forEach(function (t) {
+  if (!(mapOn && S.set.map === 'topo')) S.towns.forEach(function (t) {
     if (placed.length > 11) return;
     var x = cx + (t.x - mos.sx) * sc, y = cy + (t.y - mos.sy) * sc;
     if (x < 6 * u || y < 10 * u || x > W - 6 * u || y > W - 10 * u) return;
@@ -1755,13 +1916,70 @@ function drawRadar() {
   /* the spot */
   g.fillStyle = '#081116'; g.beginPath(); g.arc(cx, cy, 7 * u, 0, Math.PI * 2); g.fill();
   g.fillStyle = '#f3c552'; g.beginPath(); g.arc(cx, cy, 4.5 * u, 0, Math.PI * 2); g.fill();
-  /* compass + frame time */
-  g.fillStyle = 'rgba(219,228,225,.75)'; g.textAlign = 'center'; g.fillText('N', cx, 9 * u);
+  /* compass + frame time + how wide the view is */
+  g.lineWidth = 3 * u; g.strokeStyle = 'rgba(8,17,22,.85)';
+  g.fillStyle = 'rgba(219,228,225,.75)'; g.textAlign = 'center'; g.strokeText('N', cx, 9 * u); g.fillText('N', cx, 9 * u);
+  g.font = '600 ' + (13 * u) + 'px ui-rounded, system-ui, sans-serif';
   if (f) {
     var txt = T(f.t - RW.FRAME_LAG_MIN * 60000) + (f === fr[n - 1] ? ' (newest)' : '');
-    g.textAlign = 'left'; g.lineWidth = 3 * u; g.strokeStyle = 'rgba(8,17,22,.85)'; g.font = '600 ' + (13 * u) + 'px ui-rounded, system-ui, sans-serif';
+    g.textAlign = 'left'; g.lineWidth = 3 * u; g.strokeStyle = 'rgba(8,17,22,.85)';
     g.strokeText(txt, 8 * u, W - 12 * u); g.fillStyle = '#dbe4e1'; g.fillText(txt, 8 * u, W - 12 * u);
   }
+  var wide = RW.fmtAcross(span * mos.kmPerPx);
+  g.textAlign = 'right'; g.lineWidth = 3 * u; g.strokeStyle = 'rgba(8,17,22,.85)';
+  g.strokeText(wide, W - 8 * u, W - 12 * u); g.fillStyle = '#dbe4e1'; g.fillText(wide, W - 8 * u, W - 12 * u);
+}
+/* ---------- zoom: buttons, pinch, trackpad ---------- */
+function clampZoom(z) { return Math.max(0, Math.min(ZMAX, z)); }
+function zoomButtons() {
+  var z = +S.set.zoom || 0;
+  $('zoomIn').disabled = z >= ZMAX - 1e-6; $('zoomOut').disabled = z <= 1e-6;
+}
+function commitZoom(z) {
+  S.set.zoom = Math.round(clampZoom(z) * 100) / 100; S.zoomLive = null; S.pinch = null;
+  store('rw.settings', S.set); zoomButtons(); requestDraw(); pumpFine();
+}
+/* a pinch (or a trackpad pinch on a computer) changes the zoom live and saves it when the fingers lift */
+function pinchStart(src, d0) {
+  var cv = $('rc'), cssW = cv.clientWidth || 340, dpr = Math.min(2.5, window.devicePixelRatio || 1), z = +S.set.zoom || 0;
+  S.pinch = { src: src, z0: z, d0: d0 || 1, tz: mapZ(Math.round(cssW * dpr) / (256 / Math.pow(2, z)), dpr) };
+  S.zoomLive = z;
+}
+function pinchTo(z) { S.zoomLive = clampZoom(z); requestDraw(); }
+function setupZoom() {
+  var cv = $('rc'), pts = {};
+  var count = function () { return Object.keys(pts).length; };
+  var dist = function () { var k = Object.keys(pts), a = pts[k[0]], b = pts[k[1]]; return Math.max(1, Math.sqrt((a[0] - b[0]) * (a[0] - b[0]) + (a[1] - b[1]) * (a[1] - b[1]))); };
+  $('zoomIn').addEventListener('click', function () { commitZoom(Math.min(ZMAX, Math.floor((+S.set.zoom || 0) + 1e-6) + 1)); });
+  $('zoomOut').addEventListener('click', function () { commitZoom(Math.max(0, Math.ceil((+S.set.zoom || 0) - 1e-6) - 1)); });
+  if (window.PointerEvent) {
+    cv.addEventListener('pointerdown', function (e) {
+      if (e.pointerType === 'mouse') return;
+      pts[e.pointerId] = [e.clientX, e.clientY];
+      if (count() === 2 && !S.pinch) pinchStart('ptr', dist());
+    });
+    cv.addEventListener('pointermove', function (e) {
+      if (!pts[e.pointerId]) return;
+      pts[e.pointerId] = [e.clientX, e.clientY];
+      if (S.pinch && S.pinch.src === 'ptr' && count() >= 2) pinchTo(S.pinch.z0 + Math.log(dist() / S.pinch.d0) / Math.LN2);
+    });
+    var lift = function (e) { delete pts[e.pointerId]; if (S.pinch && S.pinch.src === 'ptr' && count() < 2) commitZoom(S.zoomLive); };
+    cv.addEventListener('pointerup', lift); cv.addEventListener('pointercancel', lift);
+  }
+  /* Safari on iPhone also reports pinches as gesture events; whichever starts first runs the pinch.
+     Cancelling them keeps a pinch on the radar from zooming the whole page. */
+  cv.addEventListener('gesturestart', function (e) { e.preventDefault(); if (!S.pinch) pinchStart('gest', 1); });
+  cv.addEventListener('gesturechange', function (e) { e.preventDefault(); if (S.pinch && S.pinch.src === 'gest') pinchTo(S.pinch.z0 + Math.log(e.scale || 1) / Math.LN2); });
+  cv.addEventListener('gestureend', function (e) { e.preventDefault(); if (S.pinch && S.pinch.src === 'gest') commitZoom(S.zoomLive); });
+  var wheelT = 0;
+  cv.addEventListener('wheel', function (e) {
+    if (!e.ctrlKey) return;                                          /* plain scrolling still scrolls the page */
+    e.preventDefault();
+    if (!S.pinch) pinchStart('wheel', 1);
+    pinchTo(zoomNow() - e.deltaY * 0.01);
+    clearTimeout(wheelT); wheelT = setTimeout(function () { if (S.pinch && S.pinch.src === 'wheel') commitZoom(S.zoomLive); }, 250);
+  }, { passive: false });
+  zoomButtons();
 }
 function stepAnim() {
   var n = S.frames.length;
@@ -1803,17 +2021,16 @@ function applyWake() {
 }
 function init() {
   $('tolSel').value = S.set.tol; $('waitSel').value = String(S.set.waitMax); $('staySel').value = String(S.set.stayH);
-  $('awakeChk').checked = !!S.set.awake;
+  $('awakeChk').checked = !!S.set.awake; $('mapSel').value = S.set.map;
   if (!('wakeLock' in navigator)) $('awakeRow').hidden = true;
   var saveSet = function () {
-    S.set.tol = $('tolSel').value; S.set.waitMax = +$('waitSel').value; S.set.stayH = +$('staySel').value; S.set.awake = $('awakeChk').checked;
+    S.set.tol = $('tolSel').value; S.set.waitMax = +$('waitSel').value; S.set.stayH = +$('staySel').value; S.set.awake = $('awakeChk').checked; S.set.map = $('mapSel').value;
     store('rw.settings', S.set); applyWake(); update();
   };
-  ['tolSel', 'waitSel', 'staySel', 'awakeChk'].forEach(function (id) { $(id).addEventListener('change', saveSet); });
+  ['tolSel', 'waitSel', 'staySel', 'awakeChk', 'mapSel'].forEach(function (id) { $(id).addEventListener('change', saveSet); });
   $('refreshBtn').addEventListener('click', function () { refreshAll(true); });
   $('playBtn').addEventListener('click', function () { S.playing = !S.playing; $('playBtn').textContent = S.playing ? 'Pause loop' : 'Play loop'; if (!S.playing) { S.frameIx = -1; drawRadar(); } });
-  $('rangeBtn').addEventListener('click', function () { S.set.range = S.set.range === 'near' ? 'wide' : 'near'; store('rw.settings', S.set); $('rangeBtn').textContent = S.set.range === 'near' ? 'Zoom out' : 'Zoom in'; drawRadar(); });
-  $('rangeBtn').textContent = S.set.range === 'near' ? 'Zoom out' : 'Zoom in';
+  setupZoom();
   $('spotForm').addEventListener('submit', function (ev) {
     ev.preventDefault();
     var c = RW.parseCoords($('coordIn').value);
@@ -1871,7 +2088,7 @@ function init() {
   var first = spotFromUrl() || S.spots[0] || null;
   if (first) useSpot(first); else { $('settings').open = true; update(); }
 }
-window.RWApp = { state: S };
+window.RWApp = { state: S, fineZ: fineZ, mapZ: mapZ };
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
 })();
 
